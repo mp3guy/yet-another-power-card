@@ -352,10 +352,6 @@ export class PowerCard extends LitElement {
     if (this.config.speed_factor == null) this.config.speed_factor = 0.04;
 
     this.createCardElements();
-
-    // eslint-disable-next-line @typescript-eslint/no-this-alias
-    const obj = this;
-    setInterval(this.animateCircles, 15, obj);
   }
 
   private createCardElements(): void {
@@ -603,17 +599,33 @@ export class PowerCard extends LitElement {
     this.oldWidth = this.changeStylesDependingOnWidth(realWidth, this.oldWidth);
   }
 
+  private animationFrame?: number;
+
+  private readonly onResize = (event: UIEvent): void => this.redraw(event);
+
+  private readonly animateCircles = (timestamp: number): void => {
+    this.animationFrame = requestAnimationFrame(this.animateCircles);
+    this.updateAllCircles(timestamp);
+  };
+
   public connectedCallback(): void {
     super.connectedCallback();
-    this.redraw = this.redraw.bind(this);
-    window.addEventListener('resize', this.redraw);
+    window.addEventListener('resize', this.onResize);
+    if (this.animationFrame === undefined) {
+      this.animationFrame = requestAnimationFrame(this.animateCircles);
+    }
+  }
+
+  public disconnectedCallback(): void {
+    window.removeEventListener('resize', this.onResize);
+    if (this.animationFrame !== undefined) {
+      cancelAnimationFrame(this.animationFrame);
+      this.animationFrame = undefined;
+    }
+    super.disconnectedCallback();
   }
 
   public shouldUpdate(changedProperties: PropertyValues): boolean {
-    requestAnimationFrame(timestamp => {
-      this.updateAllCircles(timestamp);
-    });
-
     // Update only when our values in hass changed
     let update = true;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -1262,13 +1274,6 @@ export class PowerCard extends LitElement {
     }
 
     return bubbleData;
-  }
-
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  private animateCircles(obj: any) {
-    requestAnimationFrame(timestamp => {
-      obj.updateAllCircles(timestamp);
-    });
   }
 
   public updateAllCircles(timestamp: number): void {
