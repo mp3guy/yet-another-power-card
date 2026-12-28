@@ -6,7 +6,7 @@ import {
   css,
   PropertyValues,
 } from 'lit';
-import { property } from 'lit/decorators.js';
+import { property, state } from 'lit/decorators.js';
 import {
   ActionConfig,
   HomeAssistant,
@@ -249,15 +249,13 @@ export class SensorElement {
 export class PowerCard extends LitElement {
   @property({ attribute: false }) public hass!: HomeAssistant;
   @property() private config!: PowerCardConfig;
-  @property() private oldWidth = 100;
+  @state() private cardWidth = 0;
   @property({ attribute: false }) public cardElements: Map<
     string,
     SensorElement
   > = new Map();
 
   private disabledEntities: Set<string> = new Set();
-  private pxRate = 4;
-  private powerCardElement?: HTMLElement;
 
   readonly colorMapping: { [key: string]: string } = {
     inverter: '#ff702b',
@@ -374,73 +372,6 @@ export class PowerCard extends LitElement {
     return {};
   }
 
-  private changeStylesDependingOnWidth(
-    newWidth: number,
-    oldWidth: number,
-  ): number {
-    if (document.readyState !== 'complete' || oldWidth === newWidth) {
-      return oldWidth;
-    }
-
-    if (this.shadowRoot == null) return oldWidth;
-
-    const powerCardElement = <HTMLElement>(
-      this.shadowRoot.querySelector('#power-card')
-    );
-
-    if (powerCardElement == null) return oldWidth;
-
-    if (newWidth < 200) newWidth = 250;
-
-    const pxRate = newWidth / 120;
-
-    this.cardElements.forEach((_, key) => {
-      const element = this.cardElements.get(key);
-      if (element !== undefined) element.lineLength = null;
-    });
-
-    // icons
-    powerCardElement
-      .querySelectorAll('.acc_container')
-      .forEach((_currentValue, currentIndex, iconContainerItem) => {
-        const iconContainer = <HTMLElement>iconContainerItem[currentIndex];
-        iconContainer.style.height = 9 * pxRate + 'px';
-        iconContainer.style.width = 9 * pxRate + 'px';
-        iconContainer.style.padding = 5 * pxRate + 'px';
-      });
-
-    powerCardElement
-      .querySelectorAll('ha-icon')
-      .forEach((_currentValue, currentIndex, icons) => {
-        const icon = <HTMLElement>(
-          icons[currentIndex].shadowRoot?.querySelector('ha-svg-icon')
-        );
-        if (icon != null) {
-          icon.style.height = 9 * pxRate + 'px';
-          icon.style.width = 9 * pxRate + 'px';
-        }
-      });
-
-    // text
-    powerCardElement
-      .querySelectorAll<HTMLElement>('.acc_text')
-      .forEach(icontext => {
-        icontext.style['font-size'] = 3 * pxRate + 'px';
-        icontext.style['margin-top'] = -0.5 * pxRate + 'px';
-        icontext.style.width = 10 * pxRate + 'px';
-      });
-
-    powerCardElement
-      .querySelectorAll<HTMLElement>('.acc_text_extra')
-      .forEach(icontextExtra => {
-        icontextExtra.style['font-size'] = 3 * pxRate + 'px';
-        icontextExtra.style.top = 1 * pxRate + 'px';
-        icontextExtra.style.width = 10 * pxRate + 'px';
-      });
-
-    return newWidth;
-  }
-
   public writeBubbleDiv(bubbleData: BubbleData): TemplateResult {
     if (bubbleData.noEntitiesWithValueFound) {
       bubbleData.disabled = true;
@@ -465,36 +396,16 @@ export class PowerCard extends LitElement {
 
     return html`<div
       class="acc_container ${bubbleData.clickEntitySlot}"
-      style="${'width:' +
-      9 * this.pxRate +
-      'px; height: ' +
-      9 * this.pxRate +
-      'px; padding:' +
-      5 * this.pxRate +
-      'px; color: ' +
-      bubbleData.color +
-      '; border: 1px solid ' +
-      bubbleData.color +
-      ';'}"
+      style="color: ${bubbleData.color}"
       @click="${() => this._handleClick(bubbleData.clickEntityHassState)}"
     >
       ${bubbleData.extraValue !== null
-        ? html` <div
-            class="acc_text_extra"
-            style="font-size:${3 * this.pxRate + 'px'};
-                        top: ${1 * this.pxRate + 'px'};
-                        width: ${10 * this.pxRate + 'px'};"
-          >
+        ? html`<div class="acc_text_extra">
             ${bubbleData.extraValue}${bubbleData.extraUnitOfMeasurement}
           </div>`
         : html``}
       <ha-icon class="acc_icon" icon="${bubbleData.icon}"></ha-icon>
-      <div
-        class="acc_text"
-        style="font-size:${3 * this.pxRate + 'px'}; margin-top:${-0.5 *
-          this.pxRate +
-        'px'}; width: ${10 * this.pxRate + 'px'}"
-      >
+      <div class="acc_text">
         ${bubbleData.mainValue}${bubbleData.mainUnitOfMeasurement}
       </div>
     </div>`;
@@ -547,8 +458,15 @@ export class PowerCard extends LitElement {
     const entity = this.cardElements.get(sensorName);
     if (entity == null) return html``;
 
-    let pathD = 'M' + line.startX + ',' + line.startY +
-        ' L' + line.detourX + ',' + line.detourY;
+    let pathD =
+      'M' +
+      line.startX +
+      ',' +
+      line.startY +
+      ' L' +
+      line.detourX +
+      ',' +
+      line.detourY;
     if (line.detour2X !== undefined && line.detour2Y !== undefined) {
       pathD += ' L' + line.detour2X + ',' + line.detour2Y;
     }
@@ -574,8 +492,11 @@ export class PowerCard extends LitElement {
         stroke="url(#${sensorName + '_gradient'})"
         fill="none"
         stroke-width="1"
+        visibility="${this.config.hide_inactive_entities
+          ? 'hidden'
+          : 'visible'}"
       ></path>
-      <circle r="4" cx="0" cy="4" id="${sensorName + '_circle'}"></circle>
+      <circle r="4" visibility="hidden" id="${sensorName + '_circle'}"></circle>
     </svg>`;
   }
 
@@ -591,17 +512,11 @@ export class PowerCard extends LitElement {
     this.shadowRoot.dispatchEvent(event);
   }
 
-  async firstUpdated(): Promise<void> {
-    // Give the browser a chance to paint
-    await new Promise(r => setTimeout(r, 0));
-    const realWidth = this.getBoundingClientRect().width;
-
-    this.oldWidth = this.changeStylesDependingOnWidth(realWidth, this.oldWidth);
-  }
-
   private animationFrame?: number;
 
-  private readonly onResize = (event: UIEvent): void => this.redraw(event);
+  private readonly resizeObserver = new ResizeObserver(([entry]) => {
+    this.cardWidth = entry.contentRect.width;
+  });
 
   private readonly animateCircles = (timestamp: number): void => {
     this.animationFrame = requestAnimationFrame(this.animateCircles);
@@ -610,14 +525,14 @@ export class PowerCard extends LitElement {
 
   public connectedCallback(): void {
     super.connectedCallback();
-    window.addEventListener('resize', this.onResize);
+    this.resizeObserver.observe(this);
     if (this.animationFrame === undefined) {
       this.animationFrame = requestAnimationFrame(this.animateCircles);
     }
   }
 
   public disconnectedCallback(): void {
-    window.removeEventListener('resize', this.onResize);
+    this.resizeObserver.disconnect();
     if (this.animationFrame !== undefined) {
       cancelAnimationFrame(this.animationFrame);
       this.animationFrame = undefined;
@@ -626,17 +541,13 @@ export class PowerCard extends LitElement {
   }
 
   public shouldUpdate(changedProperties: PropertyValues): boolean {
-    // Update only when our values in hass changed
-    let update = true;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    Array.from(changedProperties.keys()).some((propName: any) => {
-      const oldValue = changedProperties.get(propName);
-      if (propName === 'hass' && oldValue) {
-        update = update && this.sensorChangeDetected(oldValue);
-      }
-      return !update;
-    });
-    return update;
+    // A simultaneous HA update must never veto a layout or config change.
+    const previous = changedProperties.get('hass');
+    return (
+      changedProperties.size !== 1 ||
+      !previous ||
+      this.sensorChangeDetected(previous)
+    );
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -669,41 +580,46 @@ export class PowerCard extends LitElement {
   }
 
   protected render(): TemplateResult | void {
-    let newWidth = this.getBoundingClientRect().width;
-
-    if (newWidth < 200) newWidth = 250;
-
-    this.pxRate = newWidth / 120;
-
-    let svgViewWidth: number = 42 * this.pxRate;
-    let svgViewHeight: number = 42 * this.pxRate;
-
-    //Get the center point of every circle in the grid
-    const gridAreas = [
-      'pv_0',
-      'pv_1',
-      'pv_2',
-      'pv_3',
-      'battery',
-      'inverter_0',
-      'inverter_1',
-      'ev_0',
-      'ev_1',
-      'grid',
-      'building_0',
-      'ev_2',
-      'appliance_0',
-      'building_1',
-      'building_2',
-      'appliance_1',
-      'appliance_2',
-      'building_3',
-      'appliance_3',
-      'appliance_4',
+    // Use the same geometry for the grid and paths, even on the first render.
+    const width = this.cardWidth || this.getBoundingClientRect().width;
+    const unit = (width < 200 ? 250 : width) / 120;
+    const diameter = 19 * unit + 2; // Include the two 1px borders.
+    const r = diameter / 2;
+    const gap = 10 * unit;
+    const pitch = diameter + gap;
+    const columns = 4;
+    const cells: [string, TemplateResult][] = [
+      ['pv_2', this.writePvIconBubble(2)],
+      ['pv_1', this.writePvIconBubble(1)],
+      ['pv_0', this.writePvIconBubble(0)],
+      ['pv_3', this.writePvIconBubble(3)],
+      ['inverter_1', this.writeInverterIconBubble(1)],
+      ['inverter_0', this.writeInverterIconBubble(0)],
+      ['battery', this.writeBatteryIconBubble()],
+      ['ev_0', this.writeNodeIconBubble('ev', 0)],
+      ['ev_1', this.writeNodeIconBubble('ev', 1)],
+      ['grid', this.writeGridIconBubble()],
+      ['building_0', this.writeBuildingIconBubble(0)],
+      ['ev_2', this.writeNodeIconBubble('ev', 2)],
+      ['appliance_0', this.writeNodeIconBubble('appliance', 0)],
+      ['building_1', this.writeBuildingIconBubble(1)],
+      ['building_2', this.writeBuildingIconBubble(2)],
+      ['appliance_1', this.writeNodeIconBubble('appliance', 1)],
+      ['appliance_2', this.writeNodeIconBubble('appliance', 2)],
+      ['building_3', this.writeBuildingIconBubble(3)],
+      ['appliance_3', this.writeNodeIconBubble('appliance', 3)],
+      ['appliance_4', this.writeNodeIconBubble('appliance', 4)],
     ];
-
-    // A map to store the center coordinates of each grid cell
+    const svgViewWidth = columns * pitch - gap;
+    const svgViewHeight = Math.ceil(cells.length / columns) * pitch - gap;
     const centerCoordinates: Record<string, { x: number; y: number }> = {};
+    cells.forEach(([area], index) => {
+      centerCoordinates[area.replace('_', '')] = {
+        x: r + (index % columns) * pitch,
+        y: r + Math.floor(index / columns) * pitch,
+      };
+    });
+
     const lines: Record<
       string,
       {
@@ -718,223 +634,135 @@ export class PowerCard extends LitElement {
       }
     > = {};
 
-    if (this.shadowRoot != null) {
-      const powerCardElement = <HTMLElement>(
-        this.shadowRoot.querySelector('#power-card')
-      );
+    // Generate all of the line start and end points
+    Object.keys(this.config).forEach(key => {
+      if (this.config[key] != null && key.includes('_to_')) {
+        const parts = key.split('_to_');
+        const source = parts[0];
+        const target = parts[1].split('_')[0];
 
-      if (powerCardElement != null) {
-        const gridContainer = powerCardElement.querySelector(
-          '.grid_container',
-        ) as HTMLElement | null;
+        if (!centerCoordinates[source] || !centerCoordinates[target]) return;
 
-        if (gridContainer != null) {
-          gridContainer.style.gap = `${10 * this.pxRate}px`;
+        //If the key is pv3_to_inverter0, route around battery via right side
+        if (key.includes('pv3_to_inverter0')) {
+          const detour1X =
+            (centerCoordinates['battery'].x + centerCoordinates['ev0'].x) / 2;
 
-          const gridContainerRect = gridContainer.getBoundingClientRect();
-          svgViewWidth = gridContainerRect.width;
-          svgViewHeight = gridContainerRect.height;
+          const detour2X =
+            (centerCoordinates['battery'].x +
+              centerCoordinates['building0'].x) /
+            2;
+          const detour2Y =
+            (centerCoordinates['battery'].y +
+              centerCoordinates['building0'].y) /
+            2;
 
-          let r: number = 0;
+          // Equal angles at detour2: match incoming angle to outgoing angle
+          const dxOut = Math.abs(centerCoordinates[target].x - detour2X);
+          const dyOut = Math.abs(centerCoordinates[target].y - detour2Y);
+          const dxIn = Math.abs(detour2X - detour1X);
+          const dyIn = dxOut > 0 ? (dxIn * dyOut) / dxOut : dxIn;
+          const detour1Y = detour2Y - dyIn;
 
-          // Get the center coordinates of each grid cell
-          gridAreas.forEach(area => {
-            const el = gridContainer.querySelector('.' + area);
-            if (el) {
-              const rect = el.getBoundingClientRect();
+          let angle = Math.atan2(
+            detour1Y - centerCoordinates[source].y,
+            detour1X - centerCoordinates[source].x,
+          );
 
-              centerCoordinates[area.replace(/_/g, '')] = {
-                x: rect.left - gridContainerRect.left + rect.width / 2,
-                y: rect.top - gridContainerRect.top + rect.height / 2,
-              };
+          const startX = centerCoordinates[source].x + r * Math.cos(angle);
+          const startY = centerCoordinates[source].y + r * Math.sin(angle);
 
-              r = rect.width / 2;
-            }
-          });
+          angle = Math.atan2(
+            centerCoordinates[target].y - detour2Y,
+            centerCoordinates[target].x - detour2X,
+          );
 
-          // Generate all of the line start and end points
-          Object.keys(this.config).forEach(key => {
-            if (this.config[key] != null && key.includes('_to_')) {
-              const parts = key.split('_to_');
-              const source = parts[0];
-              const target = parts[1].split('_')[0];
+          const endX = centerCoordinates[target].x - r * Math.cos(angle);
+          const endY = centerCoordinates[target].y - r * Math.sin(angle);
 
-              if (!centerCoordinates[source] || !centerCoordinates[target]) return;
+          lines[key] = {
+            startX,
+            startY,
+            endX,
+            endY,
+            detourX: detour1X,
+            detourY: detour1Y,
+            detour2X,
+            detour2Y,
+          };
+          //If the key is inverter0_to_building1, then we need to add a detour to the line
+        } else if (key.includes('inverter0_to_building1')) {
+          const detourX =
+            centerCoordinates['building0'].x -
+            (centerCoordinates['building0'].x - centerCoordinates['grid'].x) /
+              2;
 
-              //If the key is pv3_to_inverter0, route around battery via right side
-              if (key.includes('pv3_to_inverter0')) {
-                const detour1X =
-                  (centerCoordinates['battery'].x + centerCoordinates['ev0'].x) / 2;
+          const detourY = centerCoordinates['grid'].y;
 
-                const detour2X =
-                  (centerCoordinates['battery'].x + centerCoordinates['building0'].x) / 2;
-                const detour2Y =
-                  (centerCoordinates['battery'].y + centerCoordinates['building0'].y) / 2;
+          let angle = Math.atan2(
+            detourY - centerCoordinates[source].y,
+            detourX - centerCoordinates[source].x,
+          );
 
-                // Equal angles at detour2: match incoming angle to outgoing angle
-                const dxOut = Math.abs(centerCoordinates[target].x - detour2X);
-                const dyOut = Math.abs(centerCoordinates[target].y - detour2Y);
-                const dxIn = Math.abs(detour2X - detour1X);
-                const dyIn = dxOut > 0 ? dxIn * dyOut / dxOut : dxIn;
-                const detour1Y = detour2Y - dyIn;
+          const startX = centerCoordinates[source].x + r * Math.cos(angle);
+          const startY = centerCoordinates[source].y + r * Math.sin(angle);
 
-                let angle = Math.atan2(
-                  detour1Y - centerCoordinates[source].y,
-                  detour1X - centerCoordinates[source].x,
-                );
+          angle = Math.atan2(
+            centerCoordinates[target].y - detourY,
+            centerCoordinates[target].x - detourX,
+          );
 
-                const startX =
-                  centerCoordinates[source].x + r * Math.cos(angle);
-                const startY =
-                  centerCoordinates[source].y + r * Math.sin(angle);
+          const endX = centerCoordinates[target].x - r * Math.cos(angle);
+          const endY = centerCoordinates[target].y - r * Math.sin(angle);
 
-                angle = Math.atan2(
-                  centerCoordinates[target].y - detour2Y,
-                  centerCoordinates[target].x - detour2X,
-                );
+          lines[key] = {
+            startX,
+            startY,
+            endX,
+            endY,
+            detourX,
+            detourY,
+          };
+        } else {
+          const angle = Math.atan2(
+            centerCoordinates[target].y - centerCoordinates[source].y,
+            centerCoordinates[target].x - centerCoordinates[source].x,
+          );
 
-                const endX = centerCoordinates[target].x - r * Math.cos(angle);
-                const endY = centerCoordinates[target].y - r * Math.sin(angle);
-
-                lines[key] = {
-                  startX,
-                  startY,
-                  endX,
-                  endY,
-                  detourX: detour1X,
-                  detourY: detour1Y,
-                  detour2X,
-                  detour2Y,
-                };
-              //If the key is inverter0_to_building1, then we need to add a detour to the line
-              } else if (key.includes('inverter0_to_building1')) {
-                const detourX =
-                  centerCoordinates['building0'].x -
-                  (centerCoordinates['building0'].x - centerCoordinates['grid'].x) /
-                    2;
-
-                const detourY = centerCoordinates['grid'].y;
-
-                let angle = Math.atan2(
-                  detourY - centerCoordinates[source].y,
-                  detourX - centerCoordinates[source].x,
-                );
-
-                const startX =
-                  centerCoordinates[source].x + r * Math.cos(angle);
-                const startY =
-                  centerCoordinates[source].y + r * Math.sin(angle);
-
-                angle = Math.atan2(
-                  centerCoordinates[target].y - detourY,
-                  centerCoordinates[target].x - detourX,
-                );
-
-                const endX = centerCoordinates[target].x - r * Math.cos(angle);
-                const endY = centerCoordinates[target].y - r * Math.sin(angle);
-
-                lines[key] = {
-                  startX,
-                  startY,
-                  endX,
-                  endY,
-                  detourX,
-                  detourY,
-                };
-              } else {
-                const angle = Math.atan2(
-                  centerCoordinates[target].y - centerCoordinates[source].y,
-                  centerCoordinates[target].x - centerCoordinates[source].x,
-                );
-
-                lines[key] = {
-                  startX: centerCoordinates[source].x + r * Math.cos(angle),
-                  startY: centerCoordinates[source].y + r * Math.sin(angle),
-                  endX: centerCoordinates[target].x - r * Math.cos(angle),
-                  endY: centerCoordinates[target].y - r * Math.sin(angle),
-                  detourX: centerCoordinates[target].x - r * Math.cos(angle),
-                  detourY: centerCoordinates[target].y - r * Math.sin(angle),
-                };
-              }
-            }
-          });
+          lines[key] = {
+            startX: centerCoordinates[source].x + r * Math.cos(angle),
+            startY: centerCoordinates[source].y + r * Math.sin(angle),
+            endX: centerCoordinates[target].x - r * Math.cos(angle),
+            endY: centerCoordinates[target].y - r * Math.sin(angle),
+            detourX: centerCoordinates[target].x - r * Math.cos(angle),
+            detourY: centerCoordinates[target].y - r * Math.sin(angle),
+          };
         }
       }
-    }
-
-    // Loop over the commands to generate SVG content
-    const svgList = Object.entries(lines).map(
-      ([key, line]) => html`${this.writeCircleAndStraightLine(key, line)}`,
-    );
-
-    // Function to render the list of SVGs
-    function renderSVGs(): TemplateResult {
-      return html`${svgList}`;
-    }
-
-    //Compute the bubbles first, as their write functions set the disabledEntities,
-    //which the writeCircleAndStraightLine functions in renderSVGs relies on
-
-    const gridContainer = html`
-      <div class="grid_container">
-        <div class="pv_0">${this.writePvIconBubble(0)}</div>
-        <div class="pv_1">${this.writePvIconBubble(1)}</div>
-        <div class="pv_2">${this.writePvIconBubble(2)}</div>
-        <div class="pv_3">${this.writePvIconBubble(3)}</div>
-        <div class="battery">${this.writeBatteryIconBubble()}</div>
-        <div class="inverter_0">${this.writeInverterIconBubble(0)}</div>
-        <div class="inverter_1">${this.writeInverterIconBubble(1)}</div>
-        <div class="ev_0">${this.writeNodeIconBubble('ev', 0)}</div>
-        <div class="ev_1">${this.writeNodeIconBubble('ev', 1)}</div>
-        <div class="grid">${this.writeGridIconBubble()}</div>
-        <div class="building_0">${this.writeBuildingIconBubble(0)}</div>
-        <div class="ev_2">${this.writeNodeIconBubble('ev', 2)}</div>
-        <div class="appliance_0">
-          ${this.writeNodeIconBubble('appliance', 0)}
-        </div>
-        <div class="building_1">${this.writeBuildingIconBubble(1)}</div>
-        <div class="building_2">${this.writeBuildingIconBubble(2)}</div>
-        <div class="appliance_1">
-          ${this.writeNodeIconBubble('appliance', 1)}
-        </div>
-        <div class="appliance_2">
-          ${this.writeNodeIconBubble('appliance', 2)}
-        </div>
-        <div class="building_3">${this.writeBuildingIconBubble(3)}</div>
-        <div class="appliance_3">
-          ${this.writeNodeIconBubble('appliance', 3)}
-        </div>
-        <div class="appliance_4">
-          ${this.writeNodeIconBubble('appliance', 4)}
-        </div>
-      </div>
-    `;
+    });
 
     return html`
       <ha-card .header=${this.config.name} tabindex="0">
         <div id="power-card">
           <div
-            class="power_lines"
-            style="
-                height:100%;
-                width:100%;
-                top:0px;
-                left:0px;
-                padding:10px;
-                z-index: 2;
-                position: absolute;"
+            class="grid_container"
+            style="grid-template-columns: repeat(${columns}, ${diameter}px);
+                   grid-auto-rows: ${diameter}px; gap: ${gap}px;
+                   --unit: ${unit}px;"
           >
             <svg
-              xmlns="http://www.w3.org/2000/svg"
-              viewBox="${'0 0 ' + svgViewWidth + ' ' + svgViewHeight}"
-              preserveAspectRatio="xMinYMax slice"
-              style="height:${svgViewHeight + 'px'};width:${svgViewWidth +
-              'px'}"
+              class="power_lines"
+              viewBox="0 0 ${svgViewWidth} ${svgViewHeight}"
+              preserveAspectRatio="none"
             >
-              ${renderSVGs()}
+              ${Object.entries(lines).map(([key, line]) =>
+                this.writeCircleAndStraightLine(key, line),
+              )}
             </svg>
+            ${cells.map(
+              ([area, bubble]) => html`<div class="${area}">${bubble}</div>`,
+            )}
           </div>
-          ${gridContainer}
         </div>
       </ha-card>
     `;
@@ -1389,149 +1217,69 @@ export class PowerCard extends LitElement {
     entity.prevTimestamp = timestamp;
   }
 
-  private redraw(ev: UIEvent) {
-    if (this.hass && this.config && ev.type === 'resize') {
-      const realWidth = this.getBoundingClientRect().width;
-
-      this.oldWidth = this.changeStylesDependingOnWidth(
-        realWidth,
-        this.oldWidth,
-      );
+  protected updated(changedProperties: PropertyValues): void {
+    if (changedProperties.has('cardWidth')) {
+      this.cardElements.forEach(sensor => {
+        sensor.lineLength = null;
+      });
     }
   }
 
   static get styles(): CSSResult {
     return css`
+      :host {
+        display: block;
+      }
       #power-card {
         margin: auto;
-        display: table;
+        width: max-content;
         padding: 10px;
+      }
+      .grid_container {
+        display: grid;
         position: relative;
+      }
+      .power_lines {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
       }
       .acc_container {
-        height: 40px;
-        width: 40px;
-        border: 1px solid black;
+        box-sizing: border-box;
+        height: 100%;
+        width: 100%;
+        border: 1px solid currentColor;
         border-radius: 50%;
-        padding: 22px;
-        margin: auto;
         position: relative;
         cursor: pointer;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
+        display: grid;
+        place-items: center;
       }
       .acc_icon {
-        --mdc-icon-size: 40px;
+        --mdc-icon-size: calc(9 * var(--unit));
+        width: var(--mdc-icon-size);
+        height: var(--mdc-icon-size);
+        display: grid;
+        place-items: center;
+        line-height: 1;
       }
       .acc_text,
       .acc_text_extra {
+        position: absolute;
+        font-size: calc(3 * var(--unit));
+        line-height: 1.2;
         text-align: center;
         white-space: nowrap;
       }
+      .acc_text {
+        bottom: var(--unit);
+      }
       .acc_text_extra {
+        top: var(--unit);
+        max-width: calc(10 * var(--unit));
         overflow: hidden;
-        position: absolute;
-      }
-
-      br.clear {
-        clear: both;
-      }
-
-      .grid_container {
-        display: grid;
-        grid-template-columns: 1fr 1fr 1fr 1fr;
-        grid-template-rows: 1fr 1fr 1fr 1fr 1fr;
-        gap: 10px 10px;
-        grid-auto-flow: row;
-        z-index: 2;
-        position: relative;
-        grid-template-areas:
-          'pv_2 pv_1 pv_0 pv_3'
-          'inverter_1 inverter_0 battery ev_0'
-          'ev_1 grid building_0 ev_2'
-          'appliance_0 building_1 building_2 appliance_1'
-          'appliance_2 building_3 appliance_3 appliance_4';
-      }
-
-      .pv_0 {
-        grid-area: pv_0;
-      }
-
-      .pv_1 {
-        grid-area: pv_1;
-      }
-
-      .pv_2 {
-        grid-area: pv_2;
-      }
-
-      .pv_3 {
-        grid-area: pv_3;
-      }
-
-      .battery {
-        grid-area: battery;
-      }
-
-      .inverter_0 {
-        grid-area: inverter_0;
-      }
-
-      .inverter_1 {
-        grid-area: inverter_1;
-      }
-
-      .ev_0 {
-        grid-area: ev_0;
-      }
-
-      .ev_1 {
-        grid-area: ev_1;
-      }
-
-      .grid {
-        grid-area: grid;
-      }
-
-      .building_0 {
-        grid-area: building_0;
-      }
-
-      .ev_2 {
-        grid-area: ev_2;
-      }
-
-      .appliance_0 {
-        grid-area: appliance_0;
-      }
-
-      .building_1 {
-        grid-area: building_1;
-      }
-
-      .building_2 {
-        grid-area: building_2;
-      }
-
-      .appliance_1 {
-        grid-area: appliance_1;
-      }
-
-      .appliance_2 {
-        grid-area: appliance_2;
-      }
-
-      .building_3 {
-        grid-area: building_3;
-      }
-
-      .appliance_3 {
-        grid-area: appliance_3;
-      }
-
-      .appliance_4 {
-        grid-area: appliance_4;
       }
     `;
   }
