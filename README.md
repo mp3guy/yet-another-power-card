@@ -52,7 +52,7 @@ inverter0_extra_entity: South
 inverter1_entity: sensor.solaredge_ac_power
 inverter1_extra_entity: E/W
 grid_entity: sensor.solax_grid_power
-grid_extra_entity: sensor.solaredge_imported_energy_template
+grid_extra_entity: sensor.solaredge_m1_imported_kwh
 building1_entity: sensor.building1_sum
 building1_extra_entity: sensor.house_daily_energy_usage
 building2_entity: sensor.shelly_em_water_shed_channel_1_power
